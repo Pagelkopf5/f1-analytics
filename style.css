@@ -2,3 +2,24 @@
 
 /* Career explorer */
 #career article{min-width:0}.career-tools{padding:14px 0;display:grid;gap:12px}.career-tools .check{display:flex;align-items:center;min-height:38px;gap:7px}.career-tools .presets button,.career-legend button{font-size:12px;padding:6px 9px}.career-legend{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.career-legend button{display:flex;align-items:center;gap:6px;background:transparent}.career-legend i{width:10px;height:10px;border-radius:3px}.career-legend .chosen{border-color:#ff6262;background:#352026}.career-scroll{max-height:680px;border:1px solid #333744;border-radius:8px;position:relative}.career-table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;table-layout:fixed}.career-table thead th{width:var(--year-width);min-width:var(--year-width);text-align:center;z-index:3;background:#20232c;padding:12px 4px;border-right:1px solid #303441}.career-table thead th:first-child,.career-table tbody th{position:sticky;left:0;min-width:190px;width:190px;max-width:190px;text-align:left;padding:10px 12px;border-right:1px solid #414654;white-space:normal;background:#20232c;z-index:4}.career-table thead th:first-child{top:0;z-index:5}.career-table tbody th{top:auto;color:#e6eaf0;font-size:12px}.career-table td{padding:3px 2px;width:var(--year-width);border-right:1px solid #292c36}.career-table tr:nth-child(even) td{background:#1b1e26}.career-table td.timeline-cell{padding:0;width:auto}.career-track{position:relative;height:43px;background:repeating-linear-gradient(to right,transparent 0,transparent calc(var(--year-width) - 1px),#303441 calc(var(--year-width) - 1px),#303441 var(--year-width))}.career-bar{border:0;border-radius:4px;background:var(--team);color:#fff;text-shadow:0 1px 3px #000,0 0 4px #000;font-size:11px;font-weight:700;line-height:22px;padding:0 5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;text-align:center}.career-track .career-bar{position:absolute;top:9px;height:26px}.career-bar:hover,.career-bar:focus-visible{outline:2px solid white;outline-offset:-2px;z-index:2}.career-bar.dim{opacity:.23}.career-star{position:absolute;top:0;transform:translateX(-50%);color:#ffcf59;font-size:15px;line-height:15px;text-shadow:0 1px 3px #000;pointer-events:none;z-index:2}.matrix-star{color:#ffcf59;font-size:14px}.team-stack{display:flex;flex-direction:column;gap:3px;min-height:26px;justify-content:center}.career-note{font-size:12px}#careerDialog{background:#171920;color:#f1f2f5;border:1px solid #414654;border-radius:14px;padding:24px;max-width:min(92vw,500px);width:100%}#careerDialog::backdrop{background:#0009}.career-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.career-detail-grid div{background:#22252e;padding:12px;border-radius:8px}.career-detail-grid dt{color:#a3aabd;font-size:12px}.career-detail-grid dd{margin:4px 0 0;font-size:24px;font-weight:700}@media(max-width:600px){.career-table thead th:first-child,.career-table tbody th{width:132px;min-width:132px;max-width:132px}.career-tools .controls{gap:8px}}
+
+/* Explicit column geometry: timeline tracks and year headers share one width. */
+#career,#career article,#matrix{min-width:0;max-width:100%}
+#matrix{overflow:auto;overscroll-behavior:contain;isolation:isolate}
+.career-table{--name-width:190px;width:calc(var(--name-width) + var(--track-width));min-width:0;max-width:none;table-layout:fixed;border-spacing:0}
+.career-table col.career-name-col{width:var(--name-width)}
+.career-table col.career-year-col{width:var(--year-width)}
+.career-table thead th,.career-table td{min-width:0;width:auto;max-width:none;box-sizing:border-box}
+.career-table thead th:first-child,.career-table tbody th{width:var(--name-width);min-width:0;max-width:none;overflow-wrap:anywhere}
+.career-table thead th{top:0;height:38px}
+.career-table tbody th{top:auto}
+.career-table td.timeline-cell{position:static;padding:0;border-right:0}
+.career-track{width:var(--track-width);height:44px;overflow:hidden}
+.career-track .career-bar{padding:0;max-width:none;line-height:26px}
+.career-star{top:0;font-size:13px}
+.career-table .team-stack{min-width:0;overflow:hidden}
+.career-table .team-stack .career-bar{width:100%;display:block}
+.career-tools .controls>label{min-width:0;max-width:100%}
+.career-tools select{max-width:240px}
+.career-legend{max-height:110px;overflow:auto;padding:4px 0}
+@media(max-width:600px){.career-table{--name-width:132px}.career-table thead th:first-child,.career-table tbody th{width:var(--name-width);min-width:0;max-width:none}}
