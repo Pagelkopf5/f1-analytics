@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       years:
-        description: 'Optional years separated by spaces (e.g. 2026 2025)'
+        description: 'Optional years to validate; all seasons are imported'
         required: false
         default: ''
   schedule:
@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Sync seasons
+      - name: Download and convert F1DB release
         env:
           YEARS: ${{ inputs.years }}
         run: |
@@ -37,7 +37,7 @@ jobs:
             python scripts/sync.py
           fi
       - name: Commit successfully downloaded data
-        if: always()
+        if: success()
         run: |
           if [ -d data ]; then git add data/*.json; fi
           if ! git diff --cached --quiet; then
