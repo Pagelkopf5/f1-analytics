@@ -7,7 +7,7 @@ const name=d=>d.givenName+' '+d.familyName;
 const option=(v,t)=>'<option value="'+esc(v)+'">'+esc(t)+'</option>';
 const years=Array.from({length:now-1949},(_,i)=>now-i);
 for(const id of ['year','from','to']) $(id).innerHTML=years.map(y=>option(y,y)).join('');
-$('year').value=localStorage.getItem('f1-year')||String(now);$('from').value=String(now-5);$('to').value=String(now-1);
+$('year').value=localStorage.getItem('f1-year')||String(now);$('from').value='2010';$('to').value=String(now);
 const memory=new Map();
 async function pages(path,table,key,force=false){
  const [year,part,sub]=path.split('/');
@@ -48,7 +48,7 @@ function renderChart(){if(!chart)return;const upto=rounds.filter(r=>Number(r.rou
 $('standings').addEventListener('change',e=>{const id=e.target.dataset.driver;if(id){e.target.checked?selected.add(id):selected.delete(id);renderChart()}});for(const id of ['round','team','search','metric'])$(id).addEventListener(id==='search'?'input':'change',render);
 $('year').onchange=()=>load();$('refresh').onclick=()=>load(true);for(const [id,n] of [['top5',5],['all',Infinity],['none',0]])$(id).onclick=()=>{selected=new Set((rounds.find(r=>r.round===$('round').value)?.standings||[]).filter(visible).slice(0,n).map(d=>d.Driver.driverId));render()};
 async function loadHistory(){let from=Number($('from').value),to=Number($('to').value);if(from>to||to-from>76){$('historyStatus').textContent='Selecione um intervalo válido de temporadas.';return} $('historyLoad').disabled=true;history=new Map();try{for(let y=from;y<=to;y++){const results=mergeRounds(await pages(y+'/results','RaceTable','Races'),'Results');for(const race of results)for(const r of race.Results){const id=r.Driver.driverId;if(!history.has(id))history.set(id,{driver:r.Driver,years:new Map()});const years=history.get(id).years;if(!years.has(y))years.set(y,[]);const ts=years.get(y);if(!ts.some(t=>t.constructorId===r.Constructor.constructorId))ts.push(r.Constructor);else if(ts.at(-1).constructorId!==r.Constructor.constructorId)ts.push(r.Constructor)}$('historyStatus').textContent='Histórico carregado até '+y;renderHistory(from,y)}const all=new Map();for(const d of history.values())for(const ts of d.years.values())for(const t of ts)all.set(t.constructorId,t.name);$('historyTeam').innerHTML=option('','Todas')+[...all].sort((a,b)=>a[1].localeCompare(b[1])).map(t=>option(...t)).join('');$('historyStatus').textContent=history.size+' pilotos · '+from+'–'+to;renderHistory(from,to)}catch(e){$('historyStatus').textContent='Histórico parcial: '+e.message}finally{$('historyLoad').disabled=false}}
-let displayed=[now-5,now-1];
+let displayed=[2010,now];
 function renderHistory(from=displayed[0],to=displayed[1]){displayed=[from,to];const ys=Array.from({length:to-from+1},(_,i)=>from+i),filter=$('historyTeam').value,search=$('historySearch').value.toLowerCase();const drivers=[...history.values()].filter(d=>name(d.driver).toLowerCase().includes(search)&&(!filter||[...d.years.values()].flat().some(t=>t.constructorId===filter))).sort((a,b)=>a.driver.familyName.localeCompare(b.driver.familyName));$('matrix').innerHTML='<table class="matrix"><thead><tr><th>Piloto</th>'+ys.map(y=>'<th>'+y+'</th>').join('')+'</tr></thead><tbody>'+drivers.map(d=>'<tr><td>'+esc(name(d.driver))+'</td>'+ys.map(y=>{const ts=d.years.get(y);return '<td>'+(ts?'<button class="cell" data-year="'+y+'">'+ts.map(t=>'<span class="tag" style="--team:'+color(t.constructorId)+'">'+esc(t.name)+'</span>').join('')+'</button>':'—')+'</td>'}).join('')+'</tr>').join('')+'</tbody></table>';if(!sankey)return;const nodes=new Map(),links=new Map();for(const d of drivers){const a=d.years.get(to-1)?.at(-1),b=d.years.get(to)?.at(-1);if(!a&&!b)continue;const source=(to-1)+' · '+(a?.name||'Fora da F1'),target=to+' · '+(b?.name||'Fora da F1');nodes.set(source,{name:source,itemStyle:{color:color(a?.constructorId)}});nodes.set(target,{name:target,itemStyle:{color:color(b?.constructorId)}});const key=source+'|'+target;if(!links.has(key))links.set(key,{source,target,value:0,drivers:[]});const l=links.get(key);l.value++;l.drivers.push(name(d.driver))}sankey.setOption({tooltip:{trigger:'item',confine:true,formatter:p=>p.data.drivers?esc(p.data.source)+' → '+esc(p.data.target)+'<br>'+p.data.drivers.map(esc).join('<br>'):esc(p.name)},series:[{type:'sankey',left:10,right:150,top:15,bottom:15,data:[...nodes.values()],links:[...links.values()],label:{color:'#cbd2df',fontSize:10},lineStyle:{color:'source',opacity:.45}}]},true)}
 $('matrix').onclick=e=>{const b=e.target.closest('[data-year]');if(b){$('year').value=b.dataset.year;load();$('champ').scrollIntoView({behavior:'smooth'})}};$('historyLoad').onclick=loadHistory;$('historySearch').oninput=()=>renderHistory();$('historyTeam').onchange=()=>renderHistory();$('historyTeam').innerHTML=option('','Todas');$('historyStatus').textContent='Escolha o intervalo e carregue o histórico.';
 async function init(){
@@ -61,11 +61,12 @@ async function init(){
   const preferred=$('year').value;
   for(const id of ['year','from','to'])$(id).innerHTML=available.map(y=>option(y,y)).join('');
   $('year').value=available.includes(preferred)?preferred:available[0];
-  $('from').value=available.includes(String(now-5))?String(now-5):available.at(-1);
+  $('from').value=available.includes('2010')?'2010':(available.filter(y=>Number(y)>=2010).at(-1)||available.at(-1));
   $('to').value=available[0];
   const footer=document.querySelector('footer');
   footer.append(document.createTextNode(' · Versão '+m.version+' · Atualização da fonte: '+new Date(m.updatedAt).toLocaleDateString('pt-BR')));
- }catch(e){$('historyStatus').textContent='Aguardando primeira sincronização da F1DB.'}
+ }catch(e){$('historyStatus').textContent='Aguardando primeira sincronização da F1DB.';load();return}
  load();
+ loadHistory();
 }
 init();
