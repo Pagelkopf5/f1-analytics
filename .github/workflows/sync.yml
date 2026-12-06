@@ -1,0 +1,48 @@
+name: Sync F1 data
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: 'Optional years separated by spaces (e.g. 2026 2025)'
+        required: false
+        default: ''
+  schedule:
+    - cron: '15 8,20 * * *'
+  push:
+    paths:
+      - scripts/sync.py
+      - .github/workflows/sync.yml
+permissions:
+  contents: write
+concurrency:
+  group: f1-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sync seasons
+        env:
+          YEARS: ${{ inputs.years }}
+        run: |
+          if [[ -n "$YEARS" ]]; then
+            [[ "$YEARS" =~ ^[0-9]{4}(\ [0-9]{4})*$ ]] || exit 2
+            python scripts/sync.py --years $YEARS
+          else
+            python scripts/sync.py
+          fi
+      - name: Commit successfully downloaded data
+        if: always()
+        run: |
+          if [ -d data ]; then git add data/*.json; fi
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'data: synchronize F1 seasons'
+            git push
+          fi
