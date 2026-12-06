@@ -1,5 +1,5 @@
 'use strict';
-const $=id=>document.getElementById(id), now=new Date().getFullYear(), api='https://api.jolpi.ca/ergast/f1/';
+const $=id=>document.getElementById(id), now=new Date().getFullYear();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const colors={ferrari:'#e8002d',red_bull:'#3671c6',mclaren:'#ff8000',mercedes:'#00a99a',aston_martin:'#229971',williams:'#4279bd',alpine:'#d66ca5',renault:'#d6b72b',racing_point:'#df80ab',force_india:'#ce78a6',sauber:'#78946b',rb:'#6692ff',alphatauri:'#637bab',toro_rosso:'#596ec0',haas:'#a6a8af',audi:'#b9b9bd',cadillac:'#858994',lotus_f1:'#b19a65'};
 const color=id=>colors[id]||'#'+Array.from(String(id)).reduce((a,c)=>(Math.imul(a,31)+c.charCodeAt(0))|0,0).toString(16).replace('-','').padStart(6,'8').slice(-6);
@@ -8,20 +8,40 @@ const option=(v,t)=>'<option value="'+esc(v)+'">'+esc(t)+'</option>';
 const years=Array.from({length:now-1949},(_,i)=>now-i);
 for(const id of ['year','from','to']) $(id).innerHTML=years.map(y=>option(y,y)).join('');
 $('year').value=localStorage.getItem('f1-year')||String(now);$('from').value=String(now-5);$('to').value=String(now-1);
-let queue=Promise.resolve(), last=0;
-async function request(url){const task=queue.then(async()=>{await new Promise(r=>setTimeout(r,Math.max(0,350-Date.now()+last)));last=Date.now();const res=await fetch(url,{signal:AbortSignal.timeout(25000)});if(!res.ok)throw Error('API HTTP '+res.status+' — tente novamente mais tarde.');return (await res.json()).MRData;});queue=task.catch(()=>{});return task}
 const memory=new Map();
-async function pages(path,table,key,force=false){const cacheKey='f1-v1:'+path;let cached=memory.get(cacheKey);if(!cached)try{cached=JSON.parse(localStorage.getItem(cacheKey))}catch{};const year=Number(path.split('/')[0]);if(!force&&cached&&Date.now()-cached.time<(year<now?30*864e5:15*60e3))return cached.data;let result=[],offset=0,total=0;do{const m=await request(api+path+'/?limit=100&offset='+offset);result.push(...(m[table][key]||[]));total=Number(m.total);offset+=Number(m.limit)||100;}while(offset<total);const entry={time:Date.now(),data:result};memory.set(cacheKey,entry);try{localStorage.setItem(cacheKey,JSON.stringify(entry))}catch{}return result}
+async function pages(path,table,key,force=false){
+ const [year,part,sub]=path.split('/');
+ let data=memory.get(year);
+ if(force||!data){
+  try{
+   const response=await fetch('./data/'+year+'.json',{cache:force?'reload':'default'});
+   if(!response.ok)throw Error('HTTP '+response.status);
+   data=await response.json();
+   if(!data.standings||!data.results||!data.races)throw Error('Arquivo inválido');
+   memory.set(year,data);
+   try{localStorage.setItem('f1-static:'+year,JSON.stringify(data))}catch{}
+  }catch(e){
+   try{data=data||JSON.parse(localStorage.getItem('f1-static:'+year))}catch{}
+   if(!data)throw Error('Temporada '+year+' ainda não sincronizada. Consulte GitHub Actions ou escolha outro ano.');
+   memory.set(year,data);
+  }
+ }
+ if(part==='results')return data.results;
+ if(part==='races')return data.races;
+ if(part==='driverstandings')return data.latest;
+ if(sub==='driverstandings')return data.standings[part]||[];
+ throw Error('Consulta desconhecida: '+path);
+}
 function mergeRounds(parts,key){const map=new Map();for(const p of parts){const old=map.get(p.round);if(old)old[key].push(...p[key]);else map.set(p.round,{...p,[key]:[...p[key]]})}return [...map.values()].sort((a,b)=>Number(a.round)-Number(b.round))}
 let rounds=[],selected=new Set(),history=new Map(),generation=0;
 const chart=window.echarts?.init($('chart')), sankey=window.echarts?.init($('sankey'));
 window.addEventListener('resize',()=>{chart?.resize();sankey?.resize()});
 async function load(force=false){const token=++generation,y=$('year').value;$('status').className='';$('status').textContent='Carregando classificações oficiais de '+y+'…';$('refresh').disabled=true;rounds=[];$('standings').innerHTML='';$('summary').innerHTML='';chart?.clear();$('round').innerHTML='';try{const raw=await pages(y+'/driverstandings','StandingsTable','StandingsLists',force); // season endpoint is final standings only; use round-specific endpoint collection below
-const calendar=await pages(y+'/races','RaceTable','Races',force);
-const results=await pages(y+'/results','RaceTable','Races',force);
+const calendar=await pages(y+'/races','RaceTable','Races');
+const results=await pages(y+'/results','RaceTable','Races');
 const completed=mergeRounds(results,'Results');const latest=raw[0];const snapshots=[];
-for(const race of completed){if(token!==generation)return;let list;if(latest&&String(latest.round)===String(race.round))list=latest;else list=(await pages(y+'/'+race.round+'/driverstandings','StandingsTable','StandingsLists',force))[0];if(list?.DriverStandings?.length)snapshots.push({...race,standings:list.DriverStandings});$('status').textContent='Carregando '+snapshots.length+' / '+completed.length+' etapas…'}
-if(token!==generation)return;rounds=snapshots;const final=rounds.at(-1)?.standings||[];selected=new Set(final.slice(0,5).map(d=>d.Driver.driverId));$('round').innerHTML=rounds.map(r=>option(r.round,r.round+' · '+r.raceName)).join('');if(rounds.length)$('round').value=rounds.at(-1).round;const teams=new Map();for(const r of rounds)for(const d of r.standings)for(const t of d.Constructors)teams.set(t.constructorId,t.name);$('team').innerHTML=option('','Todas')+[...teams].sort((a,b)=>a[1].localeCompare(b[1])).map(t=>option(...t)).join('');$('status').textContent=rounds.length?'Dados carregados · '+rounds.length+' de '+calendar.length+' etapas.':'Nenhuma etapa com classificação disponível.';localStorage.setItem('f1-year',y);render()}catch(e){if(token===generation){$('status').className='error';$('status').textContent=e.message}}finally{if(token===generation)$('refresh').disabled=false}}
+for(const race of completed){if(token!==generation)return;let list;if(latest&&String(latest.round)===String(race.round))list=latest;else list=(await pages(y+'/'+race.round+'/driverstandings','StandingsTable','StandingsLists'))[0];if(list?.DriverStandings?.length)snapshots.push({...race,standings:list.DriverStandings});$('status').textContent='Carregando '+snapshots.length+' / '+completed.length+' etapas…'}
+if(token!==generation)return;rounds=snapshots;const final=rounds.at(-1)?.standings||[];selected=new Set(final.slice(0,5).map(d=>d.Driver.driverId));$('round').innerHTML=rounds.map(r=>option(r.round,r.round+' · '+r.raceName)).join('');if(rounds.length)$('round').value=rounds.at(-1).round;const teams=new Map();for(const r of rounds)for(const d of r.standings)for(const t of d.Constructors)teams.set(t.constructorId,t.name);$('team').innerHTML=option('','Todas')+[...teams].sort((a,b)=>a[1].localeCompare(b[1])).map(t=>option(...t)).join('');$('status').textContent=rounds.length?'Dados locais · '+rounds.length+' de '+calendar.length+' etapas.':'Nenhuma etapa com classificação disponível.';localStorage.setItem('f1-year',y);render()}catch(e){if(token===generation){$('status').className='error';$('status').textContent=e.message}}finally{if(token===generation)$('refresh').disabled=false}}
 function visible(d){return (!$('team').value||d.Constructors.some(t=>t.constructorId===$('team').value))&&name(d.Driver).toLowerCase().includes($('search').value.toLowerCase())}
 function render(){const r=rounds.find(r=>r.round===$('round').value);if(!r)return;const list=r.standings,leader=list[0];$('summary').innerHTML=[['Líder',name(leader.Driver)],['Pontos do líder',leader.points],['Etapa',r.round+' / '+rounds.length],['Pilotos classificados',list.length]].map(([l,v])=>'<div class="stat"><span>'+esc(l)+'</span><strong>'+esc(v)+'</strong></div>').join('');$('standings').innerHTML=list.filter(visible).map(d=>{const t=d.Constructors.at(-1);return '<tr><td><input type="checkbox" aria-label="Comparar '+esc(name(d.Driver))+'" data-driver="'+esc(d.Driver.driverId)+'" '+(selected.has(d.Driver.driverId)?'checked':'')+'></td><td>'+esc(d.position)+'</td><td><div class="driver" style="--team:'+color(t?.constructorId)+'">'+esc(name(d.Driver))+'<small>'+esc(d.Constructors.map(t=>t.name).join(' / '))+'</small></div></td><td><b>'+esc(d.points)+'</b></td><td>'+esc(Number(leader.points)-Number(d.points))+'</td><td>'+esc(d.wins)+'</td></tr>'}).join('');renderChart()}
 function renderChart(){if(!chart)return;const upto=rounds.filter(r=>Number(r.round)<=Number($('round').value)),list=upto.at(-1)?.standings||[],metric=$('metric').value;const series=list.filter(d=>visible(d)&&selected.has(d.Driver.driverId)).map((d,i)=>{let prev=0;return {name:name(d.Driver),type:'line',connectNulls:false,showSymbol:false,lineStyle:{type:i%2?'dashed':'solid',width:2},itemStyle:{color:color(d.Constructors.at(-1)?.constructorId)},data:upto.map(r=>{const x=r.standings.find(s=>s.Driver.driverId===d.Driver.driverId);if(!x)return null;const pts=Number(x.points),delta=pts-prev;prev=pts;return metric==='rank'?Number(x.position):metric==='gap'?Number(r.standings[0].points)-pts:metric==='delta'?delta:pts})}});chart.setOption({backgroundColor:'transparent',textStyle:{color:'#b8c0cf'},tooltip:{trigger:'axis',confine:true},legend:{type:'scroll',bottom:0,textStyle:{color:'#b8c0cf'}},grid:{left:55,right:20,top:30,bottom:95},xAxis:{type:'category',data:upto.map(r=>r.raceName.replace(' Grand Prix','')),axisLabel:{rotate:35}},yAxis:{type:'value',inverse:metric==='rank',min:metric==='rank'?1:undefined,splitLine:{lineStyle:{color:'#292c36'}}},dataZoom:[{type:'inside'},{type:'slider',bottom:28,height:15}],series},true)}
