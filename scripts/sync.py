@@ -12,7 +12,7 @@ ROOT = pathlib.Path("data")
 RELEASE = "https://api.github.com/repos/f1db/f1db/releases/latest"
 
 def download(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "f1-analytics", "Accept": "application/octet-stream"})
+    req = urllib.request.Request(url, headers={"User-Agent": "f1-analytics", "Accept": "application/vnd.github+json" if url.startswith("https://api.github.com/") else "application/octet-stream"})
     with urllib.request.urlopen(req, timeout=180) as response:
         return response.read()
 
