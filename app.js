@@ -47,17 +47,85 @@ function render(){const r=rounds.find(r=>r.round===$('round').value);if(!r)retur
 function renderChart(){if(!chart)return;const upto=rounds.filter(r=>Number(r.round)<=Number($('round').value)),list=upto.at(-1)?.standings||[],metric=$('metric').value;const series=list.filter(d=>visible(d)&&selected.has(d.Driver.driverId)).map((d,i)=>{let prev=0;return {name:name(d.Driver),type:'line',connectNulls:false,showSymbol:false,lineStyle:{type:i%2?'dashed':'solid',width:2},itemStyle:{color:color(d.Constructors.at(-1)?.constructorId)},data:upto.map(r=>{const x=r.standings.find(s=>s.Driver.driverId===d.Driver.driverId);if(!x)return null;const pts=Number(x.points),delta=pts-prev;prev=pts;return metric==='rank'?Number(x.position):metric==='gap'?Number(r.standings[0].points)-pts:metric==='delta'?delta:pts})}});chart.setOption({backgroundColor:'transparent',textStyle:{color:'#b8c0cf'},tooltip:{trigger:'axis',confine:true},legend:{type:'scroll',bottom:0,textStyle:{color:'#b8c0cf'}},grid:{left:55,right:20,top:30,bottom:95},xAxis:{type:'category',data:upto.map(r=>r.raceName.replace(' Grand Prix','')),axisLabel:{rotate:35}},yAxis:{type:'value',inverse:metric==='rank',min:metric==='rank'?1:undefined,splitLine:{lineStyle:{color:'#292c36'}}},dataZoom:[{type:'inside'},{type:'slider',bottom:28,height:15}],series},true)}
 $('standings').addEventListener('change',e=>{const id=e.target.dataset.driver;if(id){e.target.checked?selected.add(id):selected.delete(id);renderChart()}});for(const id of ['round','team','search','metric'])$(id).addEventListener(id==='search'?'input':'change',render);
 $('year').onchange=()=>load();$('refresh').onclick=()=>load(true);for(const [id,n] of [['top5',5],['all',Infinity],['none',0]])$(id).onclick=()=>{selected=new Set((rounds.find(r=>r.round===$('round').value)?.standings||[]).filter(visible).slice(0,n).map(d=>d.Driver.driverId));render()};
-async function loadHistory(){let from=Number($('from').value),to=Number($('to').value);if(from>to||to-from>76){$('historyStatus').textContent='Selecione um intervalo válido de temporadas.';return} $('historyLoad').disabled=true;history=new Map();try{for(let y=from;y<=to;y++){const results=mergeRounds(await pages(y+'/results','RaceTable','Races'),'Results');for(const race of results)for(const r of race.Results){const id=r.Driver.driverId;if(!history.has(id))history.set(id,{driver:r.Driver,years:new Map()});const years=history.get(id).years;if(!years.has(y))years.set(y,[]);const ts=years.get(y);if(!ts.some(t=>t.constructorId===r.Constructor.constructorId))ts.push(r.Constructor);else if(ts.at(-1).constructorId!==r.Constructor.constructorId)ts.push(r.Constructor)}$('historyStatus').textContent='Histórico carregado até '+y;renderHistory(from,y)}const all=new Map();for(const d of history.values())for(const ts of d.years.values())for(const t of ts)all.set(t.constructorId,t.name);$('historyTeam').innerHTML=option('','Todas')+[...all].sort((a,b)=>a[1].localeCompare(b[1])).map(t=>option(...t)).join('');$('historyStatus').textContent=history.size+' pilotos · '+from+'–'+to;renderHistory(from,to)}catch(e){$('historyStatus').textContent='Histórico parcial: '+e.message}finally{$('historyLoad').disabled=false}}
-let displayed=[2010,now];
-function renderHistory(from=displayed[0],to=displayed[1]){displayed=[from,to];const ys=Array.from({length:to-from+1},(_,i)=>from+i),filter=$('historyTeam').value,search=$('historySearch').value.toLowerCase();const drivers=[...history.values()].filter(d=>name(d.driver).toLowerCase().includes(search)&&(!filter||[...d.years.values()].flat().some(t=>t.constructorId===filter))).sort((a,b)=>a.driver.familyName.localeCompare(b.driver.familyName));$('matrix').innerHTML='<table class="matrix"><thead><tr><th>Piloto</th>'+ys.map(y=>'<th>'+y+'</th>').join('')+'</tr></thead><tbody>'+drivers.map(d=>'<tr><td>'+esc(name(d.driver))+'</td>'+ys.map(y=>{const ts=d.years.get(y);return '<td>'+(ts?'<button class="cell" data-year="'+y+'">'+ts.map(t=>'<span class="tag" style="--team:'+color(t.constructorId)+'">'+esc(t.name)+'</span>').join('')+'</button>':'—')+'</td>'}).join('')+'</tr>').join('')+'</tbody></table>';if(!sankey)return;const nodes=new Map(),links=new Map();for(const d of drivers){const a=d.years.get(to-1)?.at(-1),b=d.years.get(to)?.at(-1);if(!a&&!b)continue;const source=(to-1)+' · '+(a?.name||'Fora da F1'),target=to+' · '+(b?.name||'Fora da F1');nodes.set(source,{name:source,itemStyle:{color:color(a?.constructorId)}});nodes.set(target,{name:target,itemStyle:{color:color(b?.constructorId)}});const key=source+'|'+target;if(!links.has(key))links.set(key,{source,target,value:0,drivers:[]});const l=links.get(key);l.value++;l.drivers.push(name(d.driver))}sankey.setOption({tooltip:{trigger:'item',confine:true,formatter:p=>p.data.drivers?esc(p.data.source)+' → '+esc(p.data.target)+'<br>'+p.data.drivers.map(esc).join('<br>'):esc(p.name)},series:[{type:'sankey',left:10,right:150,top:15,bottom:15,data:[...nodes.values()],links:[...links.values()],label:{color:'#cbd2df',fontSize:10},lineStyle:{color:'source',opacity:.45}}]},true)}
-$('matrix').onclick=e=>{const b=e.target.closest('[data-year]');if(b){$('year').value=b.dataset.year;load();$('champ').scrollIntoView({behavior:'smooth'})}};$('historyLoad').onclick=loadHistory;$('historySearch').oninput=()=>renderHistory();$('historyTeam').onchange=()=>renderHistory();$('historyTeam').innerHTML=option('','Todas');$('historyStatus').textContent='Escolha o intervalo e carregue o histórico.';
+let displayed=[2010,now], latestAvailable=now, selectedCareer=null;
+const careerStats=new Map(), careerSegments=new Map();
+async function loadHistory(){
+ const from=Number($('from').value),to=Number($('to').value);
+ if(from>to){$('historyStatus').textContent='Selecione um intervalo válido.';return}
+ $('historyLoad').disabled=true;history=new Map();careerStats.clear();careerSegments.clear();
+ $('historyTeam').innerHTML=option('','Todas');$('matrix').innerHTML='';
+ try{
+ for(let y=from;y<=to;y++){
+  const results=mergeRounds(await pages(y+'/results','RaceTable','Races'),'Results');
+  const calendar=await pages(y+'/races','RaceTable','Races');
+  const final=(await pages(y+'/driverstandings','StandingsTable','StandingsLists'))[0]?.DriverStandings||[];
+  const total=Math.max(1,...calendar.map(r=>Number(r.round)));
+  const finished=y<now || (results.length>=calendar.length && calendar.length>0);
+  for(const s of final)careerStats.set(s.Driver.driverId+'|'+y,{position:s.position,points:s.points,wins:s.wins,races:0,champion:finished&&Number(s.position)===1});
+  for(const race of results){
+   const seen=new Set();
+   for(const r of race.Results){
+    const id=r.Driver.driverId,key=id+'|'+y,team=r.Constructor;
+    if(!history.has(id))history.set(id,{driver:r.Driver,years:new Map()});
+    const years=history.get(id).years;
+    if(!years.has(y))years.set(y,[]);
+    const ts=years.get(y);
+    if(ts.at(-1)?.constructorId!==team.constructorId)ts.push(team);
+    if(!careerSegments.has(id))careerSegments.set(id,[]);
+    const segments=careerSegments.get(id),a=y+(Number(race.round)-1)/total,b=y+Number(race.round)/total,last=segments.at(-1);
+    if(last&&last.team.constructorId===team.constructorId&&Math.abs(last.end-a)<1e-7)last.end=b;
+    else segments.push({start:a,end:b,team});
+    const stat=careerStats.get(key)||{races:0};if(!seen.has(id)){stat.races++;seen.add(id)}careerStats.set(key,stat);
+   }
+  }
+  $('historyStatus').textContent='Carregando histórico até '+y+'…';
+ }
+ const all=new Map();for(const d of history.values())for(const ts of d.years.values())for(const t of ts)all.set(t.constructorId,t.name);
+ $('historyTeam').innerHTML=option('','Todas')+[...all].sort((a,b)=>a[1].localeCompare(b[1])).map(t=>option(...t)).join('');
+ $('historyStatus').textContent=history.size+' pilotos · '+from+'–'+to;
+ renderHistory(from,to);
+ }catch(e){$('historyStatus').textContent='Histórico incompleto: '+e.message;renderHistory(from,to)}
+ finally{$('historyLoad').disabled=false}
+}
+const statsFor=(d,y)=>careerStats.get(d.driver.driverId+'|'+y)||{};
+const titleCount=d=>[...d.years.keys()].filter(y=>statsFor(d,y).champion).length;
+const changes=d=>{const all=[...d.years.values()].flat();return all.filter((t,i)=>i&&t.constructorId!==all[i-1].constructorId).length};
+function renderHistory(from=displayed[0],to=displayed[1]){
+ displayed=[from,to];
+ const ys=Array.from({length:to-from+1},(_,i)=>from+i),filter=$('historyTeam').value,search=$('historySearch').value.toLowerCase(),mode=$('careerMode').value,metric=$('careerMetric').value,sort=$('careerSort').value,active=$('careerActive').value;
+ const drivers=[...history.values()].filter(d=>name(d.driver).toLowerCase().includes(search)&&(!filter||[...d.years.values()].flat().some(t=>t.constructorId===filter))&&(active==='all'||(active==='active')===d.years.has(latestAvailable))&&(!$('careerChampions').checked||titleCount(d))&&(!$('careerTransfers').checked||changes(d))).sort((a,b)=>sort==='changes'?changes(b)-changes(a):sort==='titles'?titleCount(b)-titleCount(a):sort==='debut'?Math.min(...a.years.keys())-Math.min(...b.years.keys())||a.driver.familyName.localeCompare(b.driver.familyName):a.driver.familyName.localeCompare(b.driver.familyName));
+ const width=Number($('careerZoom').value),col='--year-width:'+width+'px',header='<thead><tr><th>'+(mode==='teams'?'Equipe':'Piloto')+'</th>'+ys.map(y=>'<th>'+y+'</th>').join('')+'</tr></thead>';
+ const val=(d,y,t)=>metric==='team'?t.name:metric==='position'?(statsFor(d,y).position?'P'+statsFor(d,y).position:'—'):statsFor(d,y)[metric]??'—';
+ const button=(d,y,t,label,extra='')=>'<button class="career-bar '+(filter&&filter!==t.constructorId?'dim':'')+'" style="--team:'+color(t.constructorId)+';'+extra+'" data-year="'+y+'" data-driver="'+esc(d.driver.driverId)+'" title="'+esc(name(d.driver)+' · '+y+' · '+t.name)+'">'+esc(label)+'</button>';
+ const teamMap=new Map();for(const d of history.values())for(const ts of d.years.values())for(const t of ts)teamMap.set(t.constructorId,t);
+ $('careerLegend').innerHTML=[...teamMap.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(t=>'<button data-team="'+esc(t.constructorId)+'" class="'+(filter===t.constructorId?'chosen':'')+'"><i style="background:'+color(t.constructorId)+'"></i>'+esc(t.name)+'</button>').join('');
+ let body='';
+ if(mode==='teams'){
+  const teams=[...teamMap.values()].filter(t=>!filter||t.constructorId===filter).sort((a,b)=>a.name.localeCompare(b.name));
+  body=teams.map(t=>'<tr><th scope="row">'+esc(t.name)+'</th>'+ys.map(y=>'<td><div class="team-stack">'+drivers.filter(d=>d.years.get(y)?.some(x=>x.constructorId===t.constructorId)).map(d=>button(d,y,t,d.driver.familyName)).join('')+'</div></td>').join('')+'</tr>').join('');
+ }else if(mode==='timeline'&&metric==='team'){
+  body=drivers.map(d=>'<tr><th scope="row">'+esc(name(d.driver))+'</th><td colspan="'+ys.length+'" class="timeline-cell"><div class="career-track" style="width:'+ys.length*width+'px">'+(careerSegments.get(d.driver.driverId)||[]).map(s=>{const a=Math.max(from,s.start),b=Math.min(to+1,s.end);if(b<=a)return '';return button(d,Math.floor(a),s.team,s.team.name,'left:'+((a-from)*width)+'px;width:'+Math.max(2,(b-a)*width-1)+'px;')}).join('')+ys.filter(y=>statsFor(d,y).champion).map(y=>'<span class="career-star" style="left:'+((y-from+.5)*width)+'px" title="Campeão '+y+'">★</span>').join('')+'</div></td></tr>').join('');
+ }else{
+  body=drivers.map(d=>'<tr><th scope="row">'+esc(name(d.driver))+'</th>'+ys.map(y=>{const ts=d.years.get(y);return '<td><div class="team-stack">'+(ts?ts.map(t=>button(d,y,t,val(d,y,t))).join(''):'')+(statsFor(d,y).champion?'<span class="matrix-star">★</span>':'')+'</div></td>'}).join('')+'</tr>').join('');
+ }
+ $('matrix').innerHTML='<table class="matrix career-table" style="'+col+'">'+header+'<tbody>'+body+'</tbody></table>';
+ $('historyStatus').textContent=drivers.length+' de '+history.size+' pilotos · '+from+'–'+to;
+ if(!sankey)return;const nodes=new Map(),links=new Map();for(const d of drivers){const a=d.years.get(to-1)?.at(-1),b=d.years.get(to)?.at(-1);if(!a&&!b)continue;const source=(to-1)+' · '+(a?.name||'Fora da F1'),target=to+' · '+(b?.name||'Fora da F1');nodes.set(source,{name:source,itemStyle:{color:color(a?.constructorId)}});nodes.set(target,{name:target,itemStyle:{color:color(b?.constructorId)}});const key=source+'|'+target;if(!links.has(key))links.set(key,{source,target,value:0,drivers:[]});const l=links.get(key);l.value++;l.drivers.push(name(d.driver))}sankey.setOption({tooltip:{trigger:'item',confine:true,formatter:p=>p.data.drivers?esc(p.data.source)+' → '+esc(p.data.target)+'<br>'+p.data.drivers.map(esc).join('<br>'):esc(p.name)},series:[{type:'sankey',left:10,right:150,top:15,bottom:15,data:[...nodes.values()],links:[...links.values()],label:{color:'#cbd2df',fontSize:10},lineStyle:{color:'source',opacity:.45}}]},true)}
+$('matrix').onclick=e=>{const b=e.target.closest('[data-year]');if(!b)return;const y=Number(b.dataset.year),d=history.get(b.dataset.driver);if(!d)return;selectedCareer=y;const s=statsFor(d,y);$('careerDetails').innerHTML='<h2>'+esc(name(d.driver))+' · '+y+'</h2><p>'+esc((d.years.get(y)||[]).map(t=>t.name).join(' / '))+'</p><p>'+(s.champion?'★ Campeão mundial':'')+'</p><dl class="career-detail-grid">'+[['Posição',s.position],['Pontos',s.points],['Vitórias',s.wins],['Corridas',s.races]].map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+esc(v??'—')+'</dd></div>').join('')+'</dl>';$('careerDialog').showModal()};
+$('careerClose').onclick=()=>$('careerDialog').close();
+$('careerOpenSeason').onclick=()=>{$('careerDialog').close();$('year').value=String(selectedCareer);load();$('champ').scrollIntoView({behavior:'smooth'})};
+$('historyLoad').onclick=loadHistory;
+for(const id of ['historySearch','historyTeam','careerMode','careerMetric','careerSort','careerActive','careerZoom','careerChampions','careerTransfers'])$(id).addEventListener(['historySearch','careerZoom'].includes(id)?'input':'change',()=>renderHistory());
+$('careerLegend').onclick=e=>{const b=e.target.closest('[data-team]');if(b){$('historyTeam').value=$('historyTeam').value===b.dataset.team?'':b.dataset.team;renderHistory()}};
+document.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>{if($('historyLoad').disabled)return;const n=Number(b.dataset.period),year=n<100?latestAvailable-n+1:n;const available=[...$('from').options].map(o=>Number(o.value));$('from').value=String(Math.min(...available.filter(y=>y>=year)));$('to').value=String(latestAvailable);loadHistory()});
+$('historyTeam').innerHTML=option('','Todas');
 async function init(){
  try{
   const response=await fetch('./data/index.json',{cache:'no-cache'});
   if(!response.ok)throw Error('Manifesto indisponível');
   const m=await response.json();
   if(!m.years?.length)throw Error('Sem temporadas');
-  const available=m.years.map(String);
+  const available=m.years.map(String);latestAvailable=Number(available[0]);
   const preferred=$('year').value;
   for(const id of ['year','from','to'])$(id).innerHTML=available.map(y=>option(y,y)).join('');
   $('year').value=available.includes(preferred)?preferred:available[0];
